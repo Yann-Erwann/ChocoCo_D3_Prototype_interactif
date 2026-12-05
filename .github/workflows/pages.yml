@@ -1,0 +1,65 @@
+name: GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Préparer le site
+        run: install -D -m 644 index.html public/index.html
+
+      - name: Vérifier le rendu de la page d’accueil
+        run: |
+          google-chrome --headless --disable-dev-shm-usage --dump-dom \
+            "file://$PWD/public/index.html" > "$RUNNER_TEMP/home.html"
+          python3 - "$RUNNER_TEMP/home.html" <<'PY'
+          import sys
+          from html.parser import HTMLParser
+          from pathlib import Path
+
+          class HomePage(HTMLParser):
+              has_heading = False
+
+              def handle_starttag(self, tag, attrs):
+                  if tag == "h1":
+                      self.has_heading = True
+
+          page = HomePage()
+          page.feed(Path(sys.argv[1]).read_text())
+          if not page.has_heading:
+              sys.exit("Le titre principal de la page d’accueil est absent.")
+          PY
+
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          path: public
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    steps:
+      - name: Déployer sur GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
